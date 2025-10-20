@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1" />
+<title>극정밀 3D 암흑 우주 시뮬레이터 — 단일 파일</title>
+<style>
+  :root {
+    --bg: #0b0f14;
+    --panel: #0f141b;
+    --ink: #e8f0ff;
+    --sub: #8aa4c4;
+    --accent: #5dd8ff;
+    --accent2: #ff7ad9;
+    --ok: #5dffa1;
+    --warn: #ffd45d;
+    --danger: #ff5d7a;
+    --grid: rgba(255,255,255,0.04);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; background: radial-gradient(1200px 800px at 70% -10%, #111a24 0%, #0b0f14 50%, #0b0f14 100%); color: var(--ink); font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, "Noto Sans KR", Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji"; }
+  .ui {
+    position: fixed; top: 0; left: 0; right: 0;
+    backdrop-filter: blur(10px);
+    background: linear-gradient(180deg, rgba(15,20,27,0.9), rgba(15,20,27,0.5));
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+    z-index: 20;
+  }
+  .ui-inner {
+    display: grid;
+    grid-template-columns: 1fr 1.2fr 1.2fr 1.2fr 0.8fr;
+    gap: 16px;
+    padding: 12px clamp(12px, 3vw, 28px);
+    align-items: center;
+  }
+  .brand { font-weight: 700; letter-spacing: .3px; color: var(--ink); }
+  .pill {
+    background: linear-gradient(180deg, rgba(255,255,255,0.06), rgba(255,255,255,0.03));
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 14px;
+    padding: 10px 12px;
+    display: grid;
+    grid-template-columns: 120px 1fr 84px;
+    align-items: center;
+    gap: 10px;
+  }
+  .pill label { color: var(--sub); font-size: 12px; }
+  .pill output { text-align: right; color: var(--accent); font-variant-numeric: tabular-nums; font-weight: 600; }
+  input[type="range"] {
+    -webkit-appearance: none; appearance: none; width: 100%; height: 6px; border-radius: 8px; background: linear-gradient(90deg, var(--accent), var(--accent2)); outline: none;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none; width: 18px; height: 18px; border-radius: 50%; background: #0b0f14; border: 2px solid var(--ink); cursor: pointer; box-shadow: 0 2px 10px rgba(0,0,0,0.4);
+  }
+  .grid4 {
+    position: absolute; inset: 64px 0 0 0; /* leave space for UI */
+    display: grid;
+    grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 2px;
+  }
+  .cell {
+    position: relative; background: var(--panel);
+    border: 1px solid rgba(255,255,255,0.06);
+  }
+  .title {
+    position: absolute; top: 10px; left: 12px; z-index: 6;
+    padding: 6px 10px; border-radius: 10px;
+    background: rgba(0,0,0,0.35); border: 1px solid rgba(255,255,255,0.08);
+    font-size: 12px; color: var(--sub);
+  }
+  .hud {
+    position: absolute; right: 10px; top: 10px; z-index: 6; min-width: 200px;
+    padding: 6px 10px; border-radius: 10px;
+    background: rgba(0,0,0,0.35); border: 1px solid rgba(255,255,255,0.08);
+    font-size: 11px; color: var(--ink);
+  }
+  .hud .k { color: var(--sub); }
+  canvas.render {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    display: block; background-image: radial-gradient(circle at 70% -10%, rgba(93,216,255,0.05), transparent 40%), radial-gradient(circle at 20% 110%, rgba(255,122,217,0.05), transparent 40%);
+  }
+  canvas.overlay {
+    position: absolute; inset: 0; pointer-events: none; z-index: 5;
+  }
+  .footer {
+    position: fixed; bottom: 8px; left: 50%; transform: translateX(-50%);
+    color: var(--sub); font-size: 11px; opacity: .8; letter-spacing: .2px;
+  }
+
+  /* Subtle animated grid overlay for drama */
+  .cell::after {
+    content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none;
+    background-image:
+      linear-gradient(transparent 31px, var(--grid) 32px),
+      linear-gradient(90deg, transparent 31px, var(--grid) 32px);
+    background-size: 32px 32px, 32px 32px;
+    animation: pan 14s linear infinite;
+  }
+  @keyframes pan { 0% { background-position: 0 0, 0 0; } 100% { background-position: 256px 256px, 256px 256px; } }
+
+  /* Fate banner */
+  .fate {
+    position: absolute; inset: 0; display: grid; place-items: center; z-index: 7; pointer-events: none;
+    font-weight: 800; letter-spacing: .3px;
+  }
+  .fate span {
+    padding: 10px 16px; border-radius: 12px;
+    background: rgba(0,0,0,0.55); border: 1px solid rgba(255,255,255,0.1);
+    text-shadow: 0 0 10px rgba(0,0,0,0.8);
+  }
+  .badge { position: fixed; top: 6px; right: 10px; z-index: 30; font-size: 10px; color: #9bb3d3; opacity: .7; }
+</style>
+</head>
+<body>
+  <div class="ui">
+    <div class="ui-inner">
+      <div class="brand">극정밀 3D 암흑 우주 시뮬레이터</div>
+
+      <div class="pill">
+        <label for="omegaLambda">암흑 에너지 ΩΛ</label>
+        <input id="omegaLambda" type="range" min="0" max="1" step="0.001" value="0.70" />
+        <output id="omegaLambdaOut">0.700</output>
+      </div>
+
+      <div class="pill">
+        <label for="omegaDM">암흑 물질 ΩDM</label>
+        <input id="omegaDM" type="range" min="0" max="1" step="0.001" value="0.25" />
+        <output id="omegaDMOut">0.250</output>
+      </div>
+
+      <div class="pill">
+        <label for="omegaBaryon">보통 물질/초기 폭발 ΩB</label>
+        <input id="omegaBaryon" type="range" min="0" max="1" step="0.001" value="0.05" />
+        <output id="omegaBaryonOut">0.050</output>
+      </div>
+
+      <div class="pill" style="grid-template-columns: 120px 1fr 72px;">
+        <label for="timeScale">시간 속도</label>
+        <input id="timeScale" type="range" min="0.1" max="10" step="0.1" value="1.0" />
+        <output id="timeScaleOut">1.0×</output>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid4">
+    <div class="cell" id="cell1">
+      <div class="title">화면 1 · 은하 회전과 암흑 물질</div>
+      <div class="hud" id="hud1"></div>
+      <canvas class="render" id="cv1"></canvas>
+      <canvas class="overlay" id="ov1"></canvas>
+    </div>
+    <div class="cell" id="cell2">
+      <div class="title">화면 2 · 우주 팽창 속도 (암흑 에너지)</div>
+      <div class="hud" id="hud2"></div>
+      <canvas class="render" id="cv2"></canvas>
+      <canvas class="overlay" id="ov2"></canvas>
+    </div>
+    <div class="cell" id="cell3">
+      <div class="title">화면 3 · 우주 종말 시나리오</div>
+      <div class="hud" id="hud3"></div>
+      <canvas class="render" id="cv3"></canvas>
+      <canvas class="overlay" id="ov3"></canvas>
+      <div class="fate" id="fateBanner" style="display:none;"><span id="fateText"></span></div>
+    </div>
+    <div class="cell" id="cell4">
+      <div class="title">화면 4 · 초기 우주와 Cosmic Web, 곡률 k</div>
+      <div class="hud" id="hud4"></div>
+      <canvas class="render" id="cv4"></canvas>
+      <canvas class="overlay" id="ov4"></canvas>
+    </div>
+  </div>
+
+  <div class="footer">입력 변인을 조정해 4분할 화면의 상관관계를 실시간 관측</div>
+  <div class="badge">challenge day.html</div>
+
+  <!-- Three.js CDN -->
+  <script src="https://unpkg.com/three@0.160.1/build/three.min.js"></script>
+  <script src="https://unpkg.com/three@0.160.1/examples/js/controls/OrbitControls.js"></script>
+
+  <script>
+  (() => {
+    // ====== 공통 유틸 ======
+    const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+    const lerp = (a,b,t) => a + (b - a) * t;
+    const easeOutQuad = t => 1 - (1 - t) * (1 - t);
+    function fmt(n, d=3) { return (Math.round(n * 10**d) / 10**d).toFixed(d); }
+
+    // 오디오: 종말 트리거 시 효과음
+    let audioCtx;
+    function triggerFateSound(type) {
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const now = audioCtx.currentTime;
+        const o = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        o.connect(g).connect(audioCtx.destination);
+        if (type === "rip") {
+          o.type = "sawtooth";
+          o.frequency.setValueAtTime(220, now);
+          o.frequency.exponentialRampToValueAtTime(30, now + 1.2);
+          g.gain.setValueAtTime(0.0001, now);
+          g.gain.exponentialRampToValueAtTime(0.6, now + 0.05);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 1.4);
+        } else if (type === "crunch") {
+          o.type = "square";
+          o.frequency.setValueAtTime(50, now);
+          o.frequency.exponentialRampToValueAtTime(800, now + 0.9);
+          g.gain.setValueAtTime(0.0001, now);
+          g.gain.exponentialRampToValueAtTime(0.7, now + 0.08);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 1.2);
+        } else { // freeze
+          o.type = "triangle";
+          o.frequency.setValueAtTime(440, now);
+          o.frequency.exponentialRampToValueAtTime(220, now + 0.8);
+          g.gain.setValueAtTime(0.0001, now);
+          g.gain.exponentialRampToValueAtTime(0.3, now + 0.05);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 1.0);
+        }
+        o.start(now); o.stop(now + 1.5);
+      } catch {}
+    }
+
+    // ====== 슬라이더 ======
+    const omegaLambdaEl = document.getElementById('omegaLambda');
+    const omegaDMEl = document.getElementById('omegaDM');
+    const omegaBaryonEl = document.getElementById('omegaBaryon');
+    const timeScaleEl = document.getElementById('timeScale');
+
+    const omegaLambdaOut = document.getElementById('omegaLambdaOut');
+    const omegaDMOut = document.getElementById('omegaDMOut');
+    const omegaBaryonOut = document.getElementById('omegaBaryonOut');
+    const timeScaleOut = document.getElementById('timeScaleOut');
+
+    function updateOutputs() {
+      omegaLambdaOut.textContent = Number(omegaLambdaEl.value).toFixed(3);
+      omegaDMOut.textContent = Number(omegaDMEl.value).toFixed(3);
+      omegaBaryonOut.textContent = Number(omegaBaryonEl.value).toFixed(3);
+      timeScaleOut.textContent = Number(timeScaleEl.value).toFixed(1) + '×';
+    }
+    ['input', 'change'].forEach(evt => {
+      omegaLambdaEl.addEventListener(evt, updateOutputs);
+      omegaDMEl.addEventListener(evt, updateOutputs);
+      omegaBaryonEl.addEventListener(evt, updateOutputs);
+      timeScaleEl.addEventListener(evt, updateOutputs);
+    });
+    updateOutputs();
+
+    // ====== 공통 렌더러/씬 셋업 함수를 각 셀에 독립적으로 ======
+    function makeScene(canvas, withControls=false) {
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 2000);
+      camera.position.set(0, 60, 140);
+      const controls = withControls ? new THREE.OrbitControls(camera, canvas) : null;
+      if (controls) {
+        controls.enableDamping = true;
+        controls.enablePan = false;
+        controls.minDistance = 30;
+        controls.maxDistance = 400;
+      }
+      const amb = new THREE.AmbientLight(0xffffff, 0.35); scene.add(amb);
+      const dir = new THREE.DirectionalLight(0xffffff, 0.65); dir.position.set(100, 200, 100); scene.add(dir);
+      return { renderer, scene, camera, controls };
+    }
+    function fitRendererToCell(renderer, camera, cell) {
+      const { width, height } = cell.getBoundingClientRect();
+      const needResize = renderer.domElement.width !== Math.floor(width * Math.min(window.devicePixelRatio, 2)) ||
+                         renderer.domElement.height !== Math.floor(height * Math.min(window.devicePixelRatio, 2));
+      if (needResize) {
+        renderer.setSize(width, height, false);
+        camera.aspect = width / height; camera.updateProjectionMatrix();
+      }
+      return { width, height };
+    }
+    function resizeOverlay(overlay, w, h) {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      if (overlay.width !== Math.floor(w * dpr) || overlay.height !== Math.floor(h * dpr)) {
+        overlay.width = Math.floor(w * dpr);
+        overlay.height = Math.floor(h * dpr);
+        overlay.style.width = w + 'px';
+        overlay.style.height = h + 'px';
+      }
+      return overlay.getContext('2d');
+    }
+
+    // ====== 화면 1: 은하 회전 · 암흑 물질 ======
+    const cell1 = document.getElementById('cell1');
+    const hud1 = document.getElementById('hud1');
+    const ov1 = document.getElementById('ov1');
+    const sc1 = makeScene(document.getElementById('cv1'), true);
+    sc1.camera.position.set(0, 60, 140);
+
+    // 나선 은하 파티클 생성
+    const STAR_COUNT = 2200;
+    const starGeo = new THREE.BufferGeometry();
+    const positions = new Float32Array(STAR_COUNT * 3);
+    const velocities = new Float32Array(STAR_COUNT * 3);
+    const radii = new Float32Array(STAR_COUNT);
+    const thetas = new Float32Array(STAR_COUNT);
+    const rng = (min, max) => min + Math.random() * (max - min);
+    const arms = 2;
+    for (let i = 0; i < STAR_COUNT; i++) {
+      const r = Math.pow(Math.random(), 0.5) * 70 + 2; // 중심 밀집
+      const arm = i % arms;
+      const angle = (r * 0.15) + (arm * Math.PI * 2 / arms) + rng(-0.2, 0.2);
+      const height = rng(-2, 2);
+      const x = Math.cos(angle) * r + rng(-0.8, 0.8);
+      const z = Math.sin(angle) * r + rng(-0.8, 0.8);
+      positions[i*3+0] = x;
+      positions[i*3+1] = height;
+      positions[i*3+2] = z;
+      velocities[i*3+0] = 0;
+      velocities[i*3+1] = 0;
+      velocities[i*3+2] = 0;
+      radii[i] = Math.sqrt(x*x + z*z) + 1e-3;
+      thetas[i] = Math.atan2(z, x);
+    }
+    starGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const starMat = new THREE.PointsMaterial({ size: 1.8, color: 0xbfe6ff, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
+    const stars = new THREE.Points(starGeo, starMat);
+    sc1.scene.add(stars);
+
+    const bulge = new THREE.Mesh(
+      new THREE.SphereGeometry(6, 24, 16),
+      new THREE.MeshBasicMaterial({ color: 0xffe2b3, transparent: true, opacity: 0.5 })
+    );
+    sc1.scene.add(bulge);
+
+    // 회전 곡선 계산 함수 (간단화: 디스크 + 헤일로)
+    function rotationVelocity(r, OmegaDM) {
+      const G = 1.0;
+      const Mdisk = 9.0;               // 정규화 질량
+      const Rd = 12.0;                 // 디스크 척도 반경
+      const Mhalo = 20.0 * OmegaDM;    // 헤일로 질량은 ΩDM에 비례
+      const Rs = 35.0;                 // 헤일로 척도 반경
+      const Menc_disk = Mdisk * (1 - Math.exp(-r / Rd)) * (r / (r + Rd)); // 근사
+      const Menc_halo = Mhalo * (r*r) / ((r + Rs) * (r + Rs));            // NFW 근사형의 단순 근사
+      const Menc = Menc_disk + Menc_halo + 6.5; // 팽대부 분
+      return Math.sqrt(G * Menc / Math.max(r, 0.5)) * 6.0;
+    }
+
+    // ====== 화면 2: 우주 팽창 · 허블 흐름 ======
+    const cell2 = document.getElementById('cell2');
+    const hud2 = document.getElementById('hud2');
+    const ov2 = document.getElementById('ov2');
+    const sc2 = makeScene(document.getElementById('cv2'), true);
+    sc2.camera.position.set(0, 70, 160);
+
+    const CLUSTER_COUNT = 600;
+    const clusterGeo = new THREE.BufferGeometry();
+    const clustersPos = new Float32Array(CLUSTER_COUNT * 3);
+    const clustersInit = new Float32Array(CLUSTER_COUNT * 3);
+    for (let i = 0; i < CLUSTER_COUNT; i++) {
+      const x = rng(-80, 80);
+      const y = rng(-40, 40);
+      const z = rng(-80, 80);
+      clustersPos.set([x, y, z], i*3);
+      clustersInit.set([x, y, z], i*3);
+    }
+    clusterGeo.setAttribute('position', new THREE.BufferAttribute(clustersPos, 3));
+    const clusterMat = new THREE.PointsMaterial({ size: 2.5, color: 0xffffff, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
+    const clusterPoints = new THREE.Points(clusterGeo, clusterMat);
+    sc2.scene.add(clusterPoints);
+
+    // 벡터 화살표 (후퇴 속도)
+    const maxArrows = 120;
+    const arrowGroup = new THREE.Group(); sc2.scene.add(arrowGroup);
+
+    // ====== 화면 3: 우주 종말 ======
+    const cell3 = document.getElementById('cell3');
+    const hud3 = document.getElementById('hud3');
+    const ov3 = document.getElementById('ov3');
+    const sc3 = makeScene(document.getElementById('cv3'), true);
+    sc3.camera.position.set(0, 60, 140);
+
+    const gridMat = new THREE.LineBasicMaterial({ color: 0x3bd4ff, transparent: true, opacity: 0.25 });
+    const grid = new THREE.Group();
+    const gridSize = 10, step = 8;
+    for (let i = -gridSize; i <= gridSize; i++) {
+      const geo1 = new THREE.BufferGeometry().setFromPoints([ new THREE.Vector3(i*step, 0, -gridSize*step), new THREE.Vector3(i*step, 0, gridSize*step) ]);
+      const geo2 = new THREE.BufferGeometry().setFromPoints([ new THREE.Vector3(-gridSize*step, 0, i*step), new THREE.Vector3(gridSize*step, 0, i*step) ]);
+      grid.add(new THREE.Line(geo1, gridMat));
+      grid.add(new THREE.Line(geo2, gridMat));
+    }
+    sc3.scene.add(grid);
+
+    const fateBanner = document.getElementById('fateBanner');
+    const fateText = document.getElementById('fateText');
+    let fateLocked = false, fateType = null;
+
+    // ====== 화면 4: 초기 우주 · Cosmic Web · 곡률 k ======
+    const cell4 = document.getElementById('cell4');
+    const hud4 = document.getElementById('hud4');
+    const ov4 = document.getElementById('ov4');
+    const sc4 = makeScene(document.getElementById('cv4'), true);
+    sc4.camera.position.set(0, 70, 160);
+
+    const WEB_COUNT = 2000;
+    const webGeo = new THREE.BufferGeometry();
+    const webPos = new Float32Array(WEB_COUNT * 3);
+    const webVel = new Float32Array(WEB_COUNT * 3);
+    for (let i = 0; i < WEB_COUNT; i++) {
+      const r = Math.pow(Math.random(), 0.6) * 90;
+      const th = Math.random() * Math.PI * 2;
+      const ph = Math.acos(rng(-1, 1));
+      const x = r * Math.sin(ph) * Math.cos(th);
+      const y = r * Math.cos(ph) * 0.6;
+      const z = r * Math.sin(ph) * Math.sin(th);
+      webPos.set([x,y,z], i*3);
+      webVel.set([0,0,0], i*3);
+    }
+    webGeo.setAttribute('position', new THREE.BufferAttribute(webPos, 3));
+    const webMat = new THREE.PointsMaterial({ size: 1.5, color: 0xa8c7ff, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
+    const webPoints = new THREE.Points(webGeo, webMat);
+    sc4.scene.add(webPoints);
+
+    // 곡률 k 시각화: 파라메트릭 곡면(와이어프레임)
+    const curvGeo = new THREE.SphereGeometry(55, 42, 28);
+    const curvMat = new THREE.MeshBasicMaterial({ color: 0xff88cc, wireframe: true, transparent: true, opacity: 0.22 });
+    const curvatureMesh = new THREE.Mesh(curvGeo, curvMat);
+    curvatureMesh.rotation.x = Math.PI * 0.12;
+    sc4.scene.add(curvatureMesh);
+
+    // ====== 동역학/통합 ======
+    let lastT = performance.now();
+    let a = 1.0;         // 스케일 팩터
+    let cosmicTime = 0;  // 정규화 시간
+
+    // 스케일 팩터 통합 (간단화된 프리드만 방정식 형태)
+    function stepScaleFactor(dt, OmegaM, OmegaL) {
+      const curv = 1.0 - (OmegaM + OmegaL); // Ω_k
+      const H0 = 0.08; // 정규화 허블상수
+      const adot = H0 * Math.sqrt( clamp(OmegaM / (a*a*a) + OmegaL + curv / (a*a), 0, 10) );
+      a += adot * dt;
+      a = Math.max(1e-4, Math.min(a, 1e6));
+      return { adot, curv };
+    }
+
+    // 종말 판정
+    function evaluateFate(OmegaM, OmegaL) {
+      const total = OmegaM + OmegaL;
+      if (OmegaL > 0.75 && total > 1.05) return "rip";      // 암흑 에너지 지배 + 총합 과밀 -> 팬텀 유사
+      if (total > 1.1 && OmegaL < 0.2) return "crunch";     // 물질 과밀, Λ 약함
+      return "freeze";                                      // 그 외: 영원한 팽창/냉각
+    }
+
+    // 벡터 화살표 업데이트(화면2)
+    function refreshArrows(scaleRate) {
+      while (arrowGroup.children.length < maxArrows) {
+        const idx = Math.floor(Math.random() * CLUSTER_COUNT);
+        const from = new THREE.Vector3(
+          clustersPos[idx*3+0],
+          clustersPos[idx*3+1],
+          clustersPos[idx*3+2]
+        );
+        const dir = from.clone().normalize();
+        const len = Math.min(20, from.length() * scaleRate * 0.25 + 2);
+        const hex = 0x5dd8ff;
+        const arr = new THREE.ArrowHelper(dir, from, len, hex, 4, 2);
+        arrowGroup.add(arr);
+      }
+      // fade/update
+      for (let i = 0; i < arrowGroup.children.length; i++) {
+        const ah = arrowGroup.children[i];
+        const s = 0.98;
+        ah.setLength(ah.line.scale.y * s + 0.5, 3, 1.6);
+        ah.line.material.opacity = 0.6;
+      }
+    }
+
+    // ====== 오버레이 그리기(화면1: 회전곡선, 화면2/3/4: 텍스트/보조) ======
+    function drawRotationCurve(ctx, w, h, OmegaDM) {
+      ctx.clearRect(0,0,w,h);
+      ctx.save();
+      ctx.scale(Math.min(window.devicePixelRatio || 1,2), Math.min(window.devicePixelRatio || 1,2));
+      const pad = 10; const gw = w/Math.min(window.devicePixelRatio || 1,2) - pad*2; const gh = h/Math.min(window.devicePixelRatio || 1,2) - pad*2;
+      ctx.translate(pad, pad);
+      // axes
+      ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.rect(0,0,gw,gh); ctx.stroke();
+      // curve
+      const N = 80; ctx.beginPath();
+      for (let i=0;i<N;i++){
+        const r = (i/(N-1))*80 + 1e-3;
+        const v = rotationVelocity(r, OmegaDM);
+        const x = (r/80)*gw;
+        const y = gh - (clamp(v, 0, 380)/380)*gh;
+        if (i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+      }
+      ctx.strokeStyle = 'rgba(93,216,255,0.95)'; ctx.lineWidth = 2; ctx.stroke();
+      // labels
+      ctx.fillStyle = 'rgba(255,255,255,0.65)'; ctx.font = '11px ui-sans-serif';
+      ctx.fillText('회전 속도 곡선 v(r)', 6, 16);
+      ctx.fillText('반지름 r', gw - 54, gh - 6);
+      ctx.rotate(-Math.PI/2); ctx.fillText('v', -gh + 6, 10); ctx.rotate(Math.PI/2);
+      ctx.restore();
+    }
+
+    function hudText(el, lines) {
+      el.innerHTML = lines.map(([k,v]) => `<span class="k">${k}</span> ${v}`).join('<br/>');
+    }
+
+    // ====== 애니메이션 루프 ======
+    function animate() {
+      const now = performance.now();
+      const dt = Math.min(0.05, (now - lastT) / 1000) * Number(timeScaleEl.value);
+      lastT = now;
+      const OmegaL = Number(omegaLambdaEl.value);
+      const OmegaDM = Number(omegaDMEl.value);
+      const OmegaB = Number(omegaBaryonEl.value);
+      const OmegaM = clamp(OmegaDM + OmegaB, 0, 2);
+      cosmicTime += dt;
+
+      // 공통 리사이즈
+      const r1 = fitRendererToCell(sc1.renderer, sc1.camera, cell1);
+      const r2 = fitRendererToCell(sc2.renderer, sc2.camera, cell2);
+      const r3 = fitRendererToCell(sc3.renderer, sc3.camera, cell3);
+      const r4 = fitRendererToCell(sc4.renderer, sc4.camera, cell4);
+      const ctx1 = resizeOverlay(ov1, r1.width, r1.height);
+      const ctx2 = resizeOverlay(ov2, r2.width, r2.height);
+      const ctx3 = resizeOverlay(ov3, r3.width, r3.height);
+      const ctx4 = resizeOverlay(ov4, r4.width, r4.height);
+
+      // 스케일 팩터 통합
+      const { adot, curv } = stepScaleFactor(dt, OmegaM, OmegaL);
+
+      // ===== 화면 1 동역학 =====
+      // 별의 각속도: v(r) / r
+      const pos = starGeo.getAttribute('position').array;
+      for (let i = 0; i < STAR_COUNT; i++) {
+        const ix = i*3;
+        thetas[i] = Math.atan2(pos[ix+2], pos[ix+0]); // update theta (optional)
+        const x = pos[ix+0];
+        const y = pos[ix+1];
+        const z = pos[ix+2];
+        const r = Math.sqrt(x*x + z*z) + 1e-6;
+        const v = rotationVelocity(r, OmegaDM);
+        const angVel = v / Math.max(r, 0.5);
+        const ang = Math.atan2(z, x) + angVel * dt * 0.08;
+        const outwardInstability = clamp(1.0 - (OmegaDM*1.1), 0, 1); // DM 부족 시 불안정 증가
+        const unbind = Math.max(0, (r - 55) / 35) * outwardInstability; // 외곽에서만
+        const rr = r + unbind * dt * r * 0.8; // 튕겨나감
+        pos[ix+0] = Math.cos(ang) * rr;
+        pos[ix+1] = y * (1 - 0.02*dt) + (Math.random() - 0.5) * 0.02 * dt * (1 + 4*unbind);
+        pos[ix+2] = Math.sin(ang) * rr;
+      }
+      starGeo.getAttribute('position').needsUpdate = true;
+      stars.rotation.y += 0.0015 * dt * 60;
+
+      drawRotationCurve(ctx1, ov1.width, ov1.height, OmegaDM);
+      hudText(hud1, [
+        ['ΩDM', fmt(OmegaDM)],
+        ['디스크 회전 중심 v0', fmt(rotationVelocity(12, OmegaDM))],
+        ['외곽 안정도', (OmegaDM > 0.3 ? '안정' : (OmegaDM > 0.15 ? '경계' : '불안정'))]
+      ]);
+
+      // ===== 화면 2 동역학 =====
+      // 허블 흐름: x -> a(t)*x0
+      const cp = clusterGeo.getAttribute('position').array;
+      const scale = a;
+      for (let i = 0; i < CLUSTER_COUNT; i++) {
+        cp[i*3+0] = clustersInit[i*3+0] * scale;
+        cp[i*3+1] = clustersInit[i*3+1] * scale * 0.75;
+        cp[i*3+2] = clustersInit[i*3+2] * scale;
+      }
+      clusterGeo.getAttribute('position').needsUpdate = true;
+      sc2.scene.rotation.y += 0.0006 * dt * 60;
+
+      const scaleRate = clamp(adot / Math.max(a,1e-6), 0, 1); // ~H(t)
+      if (Math.random() < 0.2) refreshArrows(scaleRate);
+      hudText(hud2, [
+        ['스케일 팩터 a(t)', fmt(a,3)],
+        ['허블률 H/H0', fmt(scaleRate,3)],
+        ['ΩΛ', fmt(OmegaL)]
+      ]);
+
+      // ===== 화면 3 동역학/연출 =====
+      const fate = evaluateFate(OmegaM, OmegaL);
+      const gridChildren = grid.children;
+      if (fate === 'rip') {
+        // 격자 찢김: 선분들을 랜덤 방향으로 잡아당김
+        gridChildren.forEach((ln, idx) => {
+          ln.position.x += (Math.sin((idx*13.3 + cosmicTime)*0.9) * 0.6 + (Math.random()-0.5)*0.2) * dt * 40;
+          ln.position.z += (Math.cos((idx*7.1 + cosmicTime)*0.7) * 0.6 + (Math.random()-0.5)*0.2) * dt * 40;
+          ln.rotation.y += (Math.random()-0.5) * 0.002 * dt * 60;
+        });
+      } else if (fate === 'crunch') {
+        // 모든 선을 중심으로 끌어당김
+        gridChildren.forEach((ln) => {
+          ln.position.multiplyScalar(1 - 0.015 * dt * 60);
+          ln.scale.multiplyScalar(1 - 0.01 * dt * 60);
+        });
+        sc3.scene.rotation.y += 0.0015 * dt * 60;
+      } else {
+        // freeze: 미세한 팽창 + 푸른 서리 효과
+        gridChildren.forEach((ln) => {
+          ln.position.multiplyScalar(1 + 0.0008 * dt * 60);
+        });
+      }
+      // Fate 배너 조건(물리적 조건 도달 시 1회 트리거)
+      if (!fateLocked) {
+        if (fate === 'rip' && a > 30) { fateLocked = true; fateType = 'rip'; fateText.textContent = '종말: 빅 립 — 시공간 붕괴'; fateBanner.style.display = ''; triggerFateSound('rip'); }
+        if (fate === 'crunch' && a < 0.2) { fateLocked = true; fateType = 'crunch'; fateText.textContent = '종말: 빅 크런치 — 전 우주 수축'; fateBanner.style.display = ''; triggerFateSound('crunch'); }
+        if (fate === 'freeze' && cosmicTime > 26 && a > 8) { fateLocked = true; fateType = 'freeze'; fateText.textContent = '종말: 빅 프리즈 — 영원한 냉각'; fateBanner.style.display = ''; triggerFateSound('freeze'); }
+      }
+      // HUD
+      hudText(hud3, [
+        ['판정', fate === 'rip' ? '빅 립' : fate === 'crunch' ? '빅 크런치' : '빅 프리즈'],
+        ['a(t)', fmt(a)],
+        ['Ω합(ΩM+ΩΛ)', fmt(OmegaM + OmegaL)]
+      ]);
+      // 오버레이 긴장감
+      const ctx3 = document.getElementById('ov3').getContext('2d');
+      ctx3.clearRect(0,0,ov3.width,ov3.height);
+      ctx3.globalAlpha = 0.08 + (fate === 'rip' ? 0.06 : fate === 'crunch' ? 0.04 : 0.02);
+      ctx3.fillStyle = fate === 'rip' ? '#ff5d7a' : fate === 'crunch' ? '#ffd45d' : '#5dd8ff';
+      ctx3.fillRect(0,0,ov3.width, ov3.height);
+
+      // ===== 화면 4 동역학 =====
+      // 초기 폭발력/보통물질이 구조 성장 억제/증폭에 영향
+      const growth = clamp( (OmegaB * 1.6 + OmegaDM * 0.9), 0.1, 2.5 );
+      const gravPull = (OmegaDM * 0.6 + OmegaB * 0.4);
+      const wp = webGeo.getAttribute('position').array;
+      const wv = webVel; // alias
+      for (let i=0;i<WEB_COUNT;i++){
+        const ix = i*3;
+        const x = wp[ix+0], y = wp[ix+1], z = wp[ix+2];
+        const r2 = x*x + y*y + z*z + 50;
+        // 약한 중심 중력으로 필라멘트 응집, 폭발력으로 외향
+        const ax = (-x / Math.sqrt(r2)) * gravPull * 0.02 + (x / Math.sqrt(r2)) * OmegaB * 0.006;
+        const ay = (-y / Math.sqrt(r2)) * gravPull * 0.02 + (y / Math.sqrt(r2)) * OmegaB * 0.006;
+        const az = (-z / Math.sqrt(r2)) * gravPull * 0.02 + (z / Math.sqrt(r2)) * OmegaB * 0.006;
+        wv[ix+0] = (wv[ix+0] + ax * dt) * 0.995;
+        wv[ix+1] = (wv[ix+1] + ay * dt) * 0.995;
+        wv[ix+2] = (wv[ix+2] + az * dt) * 0.995;
+        wp[ix+0] += wv[ix+0] * (0.6 + growth*0.15) * dt * 60;
+        wp[ix+1] += wv[ix+1] * (0.6 + growth*0.15) * dt * 60;
+        wp[ix+2] += wv[ix+2] * (0.6 + growth*0.15) * dt * 60;
+      }
+      webGeo.getAttribute('position').needsUpdate = true;
+      sc4.scene.rotation.y += 0.0009 * dt * 60;
+
+      // 곡률 k: 1 - Ω합의 부호/크기로 와이어 구면 스케일/뒤틀림
+      const k = 1.0 - (OmegaM + OmegaL);
+      const targetScale = 1.0 + clamp(k * 0.8, -0.6, 0.6);
+      curvatureMesh.scale.lerp(new THREE.Vector3(targetScale, 1.0, targetScale), 0.08);
+      curvatureMesh.material.color.setHex(k > 0 ? 0x88ffb3 : k < 0 ? 0xff88cc : 0xa8c7ff);
+      hudText(hud4, [
+        ['곡률 k = 1 - Ω합', fmt(k,3)],
+        ['구조 성장(상대)', fmt(growth,3)],
+        ['ΩB', fmt(OmegaB)]
+      ]);
+      // 간단한 밀도 등고선 느낌(오버레이)
+      const ctx4 = document.getElementById('ov4').getContext('2d');
+      ctx4.clearRect(0,0,ov4.width,ov4.height);
+      ctx4.globalAlpha = 0.12 + Math.min(Math.abs(k)*0.12, 0.2);
+      ctx4.fillStyle = k > 0 ? '#5dffa1' : k < 0 ? '#ff7ad9' : '#5dd8ff';
+      ctx4.fillRect(0,0,ov4.width, ov4.height);
+
+      // 컨트롤
+      sc1.controls && sc1.controls.update();
+      sc2.controls && sc2.controls.update();
+      sc3.controls && sc3.controls.update();
+      sc4.controls && sc4.controls.update();
+
+      // 렌더
+      sc1.renderer.render(sc1.scene, sc1.camera);
+      sc2.renderer.render(sc2.scene, sc2.camera);
+      sc3.renderer.render(sc3.scene, sc3.camera);
+      sc4.renderer.render(sc4.scene, sc4.camera);
+
+      requestAnimationFrame(animate);
+    }
+    requestAnimationFrame(animate);
+
+    // ====== 리사이즈 ======
+    window.addEventListener('resize', () => {
+      fitRendererToCell(sc1.renderer, sc1.camera, cell1);
+      fitRendererToCell(sc2.renderer, sc2.camera, cell2);
+      fitRendererToCell(sc3.renderer, sc3.camera, cell3);
+      fitRendererToCell(sc4.renderer, sc4.camera, cell4);
+    });
+
+    // ====== 초기 HUD 안내 ======
+    hudText(hud1, [['ΩDM', fmt(Number(omegaDMEl.value))], ['디스크 회전 중심 v0', fmt(rotationVelocity(12, Number(omegaDMEl.value)))], ['외곽 안정도', (Number(omegaDMEl.value)>0.3?'안정':Number(omegaDMEl.value)>0.15?'경계':'불안정')] ]);
+    hudText(hud2, [['스케일 팩터 a(t)', '1.000'], ['허블률 H/H0', '—'], ['ΩΛ', fmt(Number(omegaLambdaEl.value))] ]);
+    hudText(hud3, [['판정', '—'], ['a(t)', '1.000'], ['Ω합', fmt(Number(omegaLambdaEl.value)+Number(omegaDMEl.value)+Number(omegaBaryonEl.value))] ]);
+    hudText(hud4, [['곡률 k', fmt(1-(Number(omegaLambdaEl.value)+Number(omegaDMEl.value)+Number(omegaBaryonEl.value)),3)], ['구조 성장', '—'], ['ΩB', fmt(Number(omegaBaryonEl.value))] ]);
+  })();
+  </script>
+</body>
+</html>
